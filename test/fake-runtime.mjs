@@ -13,8 +13,8 @@ createInterface({input: process.stdin}).on('line', line => {
   const code = args?.code ?? '';
   if (code === 'EXIT') process.exit(3);
   if (code === 'HANG') return;
-  if (code === 'ASK') return send({jsonrpc: '2.0', id: 'ask-1', method: 'elicitation/create', params: {message: 'Allow?', replyTo: m.id}});
-  const text = code.startsWith('PRINT:') ? JSON.parse(code.slice(6)) : [JSON.stringify({name, args, _meta, banner: process.env.NODE_REPL_JS_BANNER ?? null})];
+  if (code === 'ASK') return send({jsonrpc: '2.0', id: 'ask-1', method: 'elicitation/create', params: {message: 'Allow?', replyTo: m.id, _meta: {connector_id: 'computer-use', tool_params: {app: 'com.example.app'}}}});
+  const text = code.startsWith('PRINT:') ? JSON.parse(code.slice(6)) : [JSON.stringify({name, args, _meta, banner: process.env.NODE_REPL_JS_BANNER ?? null, extra: process.env.FAKE_EXTRA})];
   setTimeout(() => send({jsonrpc: '2.0', id: m.id, result: {content: text.map(t => ({type: 'text', text: t}))}}), code === 'SLOW' ? 60 : 0);
 }).on('close', () => process.exit(0));
 // Answer to the elicitation above completes the call that asked.

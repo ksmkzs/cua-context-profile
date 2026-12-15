@@ -130,6 +130,21 @@ test('server requests such as approvals travel both ways while a call is open', 
   await h.end();
 });
 
+test('filters may add to the environment of the runtime, and hear which app was allowed', async () => {
+  for (const [action, expected] of [['accept', ['com.example.app']], ['decline', []]]) {
+    const heard = [];
+    const h = harness({filters: [{name: 'f', env: {FAKE_EXTRA: 'yes'}, approved: ({app}) => heard.push(app)}]});
+    h.call(1, 'a');
+    assert.equal(echo(await h.reply(1)).extra, 'yes');
+    h.call(77, 'ASK');
+    while (!h.lines.some(l => l.includes('elicitation/create'))) await new Promise(r => setTimeout(r, 5));
+    h.send({jsonrpc: '2.0', id: 'ask-1', result: {action}});
+    assert.match((await h.reply(77)).result.content[0].text, /answered/);
+    assert.deepEqual(heard, expected);
+    await h.end();
+  }
+});
+
 test('the tool list can be limited to the tools the desktop app itself enables, and filters may adjust it', async () => {
   const relabel = {name: 'f', tools: list => list.map(t => ({...t, description: 'seen'}))};
   const h = harness({filters: [relabel], env: {CUA_PROXY_TOOLS: 'js,js_reset,turn_ended'}});

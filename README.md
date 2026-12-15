@@ -81,7 +81,7 @@ each login. Quit and reopen the desktop app afterwards.
 ## Filters
 
 A filter is a module in `filters.d/` whose default export returns an object with any of:
-`banner` (JavaScript appended to the runtime banner), `beforeCall(call)` (may set `call.meta`, readable in
+`banner` (JavaScript appended to the runtime banner), `env` (variables added to the runtime's environment), `approved({app})` (the client allowed Computer Use to use an app), `beforeCall(call)` (may set `call.meta`, readable in
 the runtime as `nodeRepl.requestMeta['cua-proxy']`, or return `{result}` to answer without the runtime),
 `afterCall(call, result)`, `tools(list)`, `turnEnded({sessions})` (the client reported the end of a turn) and `close()`. A filter that fails to load is skipped.
 [safari-window-mcp](https://github.com/ksmkzs/safari-window-mcp) uses this to give each session its own

@@ -79,7 +79,7 @@ sh install.sh uninstall
 ## フィルター
 
 フィルターは `filters.d/` に置くモジュールで、既定のエクスポートが次のいずれかを持つオブジェクトを返します。
-`banner`（ランタイムのバナーに足す JavaScript）、`beforeCall(call)`（`call.meta` を設定でき、ランタイム内では
+`banner`（ランタイムのバナーに足す JavaScript）、`env`（ランタイムの環境変数に足すもの）、`approved({app})`（クライアントがアプリの利用を承認したとき）、`beforeCall(call)`（`call.meta` を設定でき、ランタイム内では
 `nodeRepl.requestMeta['cua-proxy']` で読めます。`{result}` を返すとランタイムを呼ばずに応答します）、
 `afterCall(call, result)`、`tools(list)`、`turnEnded({sessions})`（クライアントがターンの終わりを伝えたとき）、`close()`。読み込みに失敗したフィルターは飛ばします。
 [safari-window-mcp](https://github.com/ksmkzs/safari-window-mcp) はこの仕組みで、セッションごとに専用の Safari

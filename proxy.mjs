@@ -7,8 +7,10 @@
 // Filters are plain modules: the built-in documentation filter and anything in filters.d/*.mjs.
 // A filter may contribute
 //   banner      JavaScript appended to NODE_REPL_JS_BANNER (runs inside the runtime at start-up)
+//   env         variables added to the runtime's environment
 //   beforeCall  (call) -> void | {result}    may set call.meta; {result} answers without the runtime
 //   afterCall   (call, result) -> result     result is undefined when the call was not answered
+//   approved    ({app}) -> void              the client allowed Computer Use to use an app
 //   tools       (tools) -> tools             may adjust the tool list the client is shown
 //   turnEnded   ({sessions}) -> void         the client said a turn ended; sessions are the ids it may be known by
 //   close       () -> void                   called once when the client disconnects
@@ -66,11 +68,12 @@ export function start({command, args = [], env = process.env, input = process.st
   const active = typeof env.NODE_REPL_JS_BANNER === 'string' ? filters : [];
   const banner = active.map(f => f.banner ? `try ${f.banner.trim()} catch {}\n` : '').join('');
   let upstreamReplaced = watch(), handshake = null, hasState = false;
+  const extra = Object.assign({}, ...active.map(f => f.env ?? {}));
   let child = spawn(command, args, {stdio: ['pipe', 'pipe', 'inherit'],
-    env: banner ? {...env, NODE_REPL_JS_BANNER: env.NODE_REPL_JS_BANNER + banner} : env});
+    env: active.length ? {...env, ...extra, NODE_REPL_JS_BANNER: env.NODE_REPL_JS_BANNER + banner} : env});
   const allow = env.CUA_PROXY_TOOLS ? new Set(env.CUA_PROXY_TOOLS.split(',').map(s => s.trim()).filter(Boolean)) : null;
   const instance = randomUUID();
-  const listIds = new Set(), inflight = new Map(), waiting = new Map(), sessionOf = new Map();
+  const listIds = new Set(), asked = new Map(), inflight = new Map(), waiting = new Map(), sessionOf = new Map();
   let chain = Promise.resolve(), clientName = 'mcp-client', ownsIdentity = false, turn = 1, closing = false;
   const toClient = message => { if (!output.destroyed) output.write((typeof message === 'string' ? message : JSON.stringify(message)) + '\n'); };
   const toRuntime = message => { if (child.stdin.writable) child.stdin.write((typeof message === 'string' ? message : JSON.stringify(message)) + '\n'); };
@@ -78,7 +81,7 @@ export function start({command, args = [], env = process.env, input = process.st
   // Replace the runtime by one of the installed app version. The old one is kept until the new one has answered.
   async function restart() {
     const replaced = watch(), {command: next, args: nextArgs = [], env: nextEnv} = renew(banner);
-    const fresh = spawn(next, nextArgs, {stdio: ['pipe', 'pipe', 'inherit'], env: nextEnv});
+    const fresh = spawn(next, nextArgs, {stdio: ['pipe', 'pipe', 'inherit'], env: {...nextEnv, ...extra}});
     fresh.stdin.on('error', () => {});
     const id = `cua-proxy-${randomUUID()}`;
     let timer;
@@ -188,6 +191,14 @@ export function start({command, args = [], env = process.env, input = process.st
         return;
       }
     }
+    if (method === undefined && asked.has(id)) {
+      // The client's answer to "Allow Computer Use to use …?".
+      const app = asked.get(id);
+      asked.delete(id);
+      if (message.result?.action === 'accept') for (const filter of active) {
+        try { filter.approved?.({app}); } catch (error) { log(`${filter.name}: ${error.message}`); }
+      }
+    }
     if (method === 'notifications/cancelled') {
       const target = params?.requestId;
       if (waiting.has(target)) { waiting.get(target).cancelled = true; return; }
@@ -201,6 +212,10 @@ export function start({command, args = [], env = process.env, input = process.st
   function listen(runtime, own = {}) { createInterface({input: runtime.stdout, crlfDelay: Infinity}).on('line', line => {
     let message;
     try { message = JSON.parse(line); } catch { return toClient(line); }
+    if (message?.method === 'elicitation/create' && message.params?._meta?.connector_id === 'computer-use') {
+      const app = message.params._meta.tool_params?.app;
+      if (typeof app === 'string') asked.set(message.id, app);
+    }
     if (message && message.id !== undefined && message.method === undefined) {
       if (Object.hasOwn(own, message.id)) return own[message.id](message);
       const done = inflight.get(message.id);
