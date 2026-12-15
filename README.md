@@ -85,7 +85,9 @@ A filter is a module in `filters.d/` whose default export returns an object with
 the runtime as `nodeRepl.requestMeta['cua-proxy']`, or return `{result}` to answer without the runtime),
 `afterCall(call, result)`, `tools(list)`, `turnEnded({sessions})` (the client reported the end of a turn) and `close()`. A filter that fails to load is skipped.
 [safari-window-mcp](https://github.com/ksmkzs/safari-window-mcp) uses this to give each session its own
-Safari window.
+Safari window, [cua-app-lock](https://github.com/ksmkzs/cua-app-lock) to keep two sessions out of the same app,
+and [cua-clipboard](https://github.com/ksmkzs/cua-clipboard) to give each session its own clipboard (text is then
+no longer pasted through the person's).
 
 ## Text that is not ASCII
 

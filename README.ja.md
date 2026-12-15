@@ -83,7 +83,8 @@ sh install.sh uninstall
 `nodeRepl.requestMeta['cua-proxy']` で読めます。`{result}` を返すとランタイムを呼ばずに応答します）、
 `afterCall(call, result)`、`tools(list)`、`turnEnded({sessions})`（クライアントがターンの終わりを伝えたとき）、`close()`。読み込みに失敗したフィルターは飛ばします。
 [safari-window-mcp](https://github.com/ksmkzs/safari-window-mcp) はこの仕組みで、セッションごとに専用の Safari
-ウィンドウを与えます。
+ウィンドウを与えます。[cua-app-lock](https://github.com/ksmkzs/cua-app-lock) は 1 つのアプリを同時に使うセッションを 1 つに限り、
+[cua-clipboard](https://github.com/ksmkzs/cua-clipboard) はセッションごとに専用のクリップボードを与えます（利用者のクリップボードを経由した貼り付けは、ほぼ不要になります）。
 
 ## 日本語の入力
 
