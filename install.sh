@@ -10,7 +10,7 @@ case ${1:-install} in
   install|codex)
     mkdir -p "$dest/filters" "$dest/filters.d"
     cp "$here/proxy.mjs" "$here/node-repl" "$dest/"
-    cp "$here/filters/docs.mjs" "$dest/filters/"
+    cp "$here/filters/docs.mjs" "$here/filters/type-text.mjs" "$dest/filters/"
     chmod 755 "$dest/node-repl"
     echo "installed: $dest"
     [ "${1:-install}" = codex ] || exit 0

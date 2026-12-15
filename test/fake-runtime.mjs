@@ -5,6 +5,7 @@ const tools = ['js', 'js_add_node_module_dir', 'js_reset', 'turn_ended'].map(nam
 createInterface({input: process.stdin}).on('line', line => {
   const m = JSON.parse(line);
   if (m.id === undefined) return;
+  if (m.method === 'test/pid') return send({jsonrpc: '2.0', id: m.id, result: {pid: process.pid}});
   if (m.method === 'initialize') return send({jsonrpc: '2.0', id: m.id, result: {serverInfo: {name: 'fake'}, capabilities: {tools: {}}}});
   if (m.method === 'tools/list') return send({jsonrpc: '2.0', id: m.id, result: {tools}});
   if (m.method !== 'tools/call') return send({jsonrpc: '2.0', id: m.id, result: {raw: line}});

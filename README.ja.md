@@ -81,13 +81,19 @@ sh install.sh uninstall
 フィルターは `filters.d/` に置くモジュールで、既定のエクスポートが次のいずれかを持つオブジェクトを返します。
 `banner`（ランタイムのバナーに足す JavaScript）、`beforeCall(call)`（`call.meta` を設定でき、ランタイム内では
 `nodeRepl.requestMeta['cua-proxy']` で読めます。`{result}` を返すとランタイムを呼ばずに応答します）、
-`afterCall(call, result)`、`tools(list)`、`close()`。読み込みに失敗したフィルターは飛ばします。
+`afterCall(call, result)`、`tools(list)`、`turnEnded({sessions})`（クライアントがターンの終わりを伝えたとき）、`close()`。読み込みに失敗したフィルターは飛ばします。
 [safari-window-mcp](https://github.com/ksmkzs/safari-window-mcp) はこの仕組みで、セッションごとに専用の Safari
 ウィンドウを与えます。
+
+## 日本語の入力
+
+macOS の `app.typeText(...)` は、日本語など ASCII 以外の文字をエラーなしで落とします（26.1212 の Safari と辞書で確認）。中継は、そのような文字を含む文字列を `paste` に切り替えます。クリップボードはランタイムが元に戻しますが、その間の約 2 秒はテキストが入れ替わります。両端の改行とタブはキー入力のまま送ります。`CUA_PROXY_TYPE_TEXT=off` で無効にできます。
 
 ## デスクトップアプリが更新されたら
 
 中継はアプリが渡す環境だけで動くので、入れ直しは要りません。ただし、更新より前に起動したランタイムは新しい版の Computer Use サービスに届かなくなり、アプリの操作が "Sky Computer Use native pipe startup failed" で失敗します。中継は、ランタイムのファイルが起動後に入れ替わっているときだけ、このエラーに「アプリが更新された。MCP サーバーをつなぎ直すか新しいセッションを始める」という案内を付け足します。説明文の区切りが新しい版でも認識されるかは、[claude-cua-mcp](https://github.com/ksmkzs/claude-cua-mcp) の `sh check.sh` で確かめられます（26.1111 で確認済み）。
+
+ランチャー（claude-cua-mcp）から起動した中継は、ファイルの入れ替わりに気づくと、次の呼び出しの前に新しい版のランタイムへ自動で切り替わります。つなぎ直しは要りません。切り替え前に呼び出しがあった場合は変数やアプリの参照が失われているので、届いたコードは実行せず、`cua.getApp(...)` からやり直すよう返します。起動には新しいアプリの Node を使います。サービスはランタイムの親プロセスの署名を確かめ、更新で実体が消えた古い Node からの起動を受け付けないためです。
 
 ## テスト
 

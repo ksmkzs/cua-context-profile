@@ -3,14 +3,13 @@ import assert from 'node:assert/strict';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
-import {spawn, spawnSync} from 'node:child_process';
-import {start, replacedSince, STALE_HINT} from '../proxy.mjs';
+import {spawn} from 'node:child_process';
+import {start, replacedSince, STALE_HINT, RESTARTED_BEFORE, RESTARTED_AFTER} from '../proxy.mjs';
 import {mkdtempSync, renameSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
 const fake = fileURLToPath(new URL('./fake-runtime.mjs', import.meta.url));
-const spawnSyncText = (command, args) => { const r = spawnSync(command, args, {encoding: 'utf8'}); return r.stdout; };
 function harness({filters = [], env = {}, ...more} = {}) {
   const input = new PassThrough(), output = new PassThrough(), lines = [], waiters = [];
   createInterface({input: output}).on('line', line => { lines.push(line); waiters.splice(0).forEach(w => w()); });
@@ -53,6 +52,21 @@ test('a client without turn metadata gets one identity for the whole connection'
   await h.end();
 });
 
+test('a turn end queued between calls uses the completed turn and its lock owner', async t => {
+  const ended = [];
+  const h = harness({filters: [{turnEnded({sessions}) { ended.push(...sessions); }}]});
+  t.after(() => h.end());
+  h.call(1, 'SLOW');
+  h.send({jsonrpc: '2.0', id: 2, method: 'tools/call', params: {name: 'turn_ended', arguments: {session_id: 'hook'}}});
+  h.call(3, 'next');
+  const first = echo(await h.reply(1))._meta['x-codex-turn-metadata'];
+  const end = echo(await h.reply(2)).args;
+  const next = echo(await h.reply(3))._meta['x-codex-turn-metadata'];
+  assert.deepEqual(end, {session_id: first.session_id, turn_id: first.turn_id});
+  assert.deepEqual(ended, [first.thread_id]);
+  assert.notEqual(next.turn_id, first.turn_id);
+});
+
 test('a client that sends turn metadata keeps it, and its turn_ended is untouched', async () => {
   const h = harness({filters: [noop]});
   const identity = {session_id: 's', thread_id: 't', turn_id: 'u'};
@@ -61,6 +75,28 @@ test('a client that sends turn metadata keeps it, and its turn_ended is untouche
   h.send({jsonrpc: '2.0', id: 2, method: 'tools/call', params: {name: 'turn_ended', arguments: {session_id: 'x'}}});
   assert.deepEqual(echo(await h.reply(2)).args, {session_id: 'x'});
   await h.end();
+});
+
+test('filters are told when a turn ends, under the session their calls carried', async () => {
+  const seen = [];
+  const watch = {name: 'watch', beforeCall(call) { seen.push(['call', call.session]); }, turnEnded({sessions}) { seen.push(['ended', ...sessions]); }};
+  const ended = (h, id, args) => h.send({jsonrpc: '2.0', id, method: 'tools/call', params: {name: 'turn_ended', arguments: args}});
+  // A client without turn metadata: the session is the one supplied here, whatever the hook sends.
+  const own = harness({filters: [watch]});
+  own.call(1, 'a'); await own.reply(1);
+  ended(own, 2, {hook_event_name: 'Stop', session_id: 'x', turn_id: 'y'}); await own.reply(2);
+  own.call(3, 'b'); await own.reply(3);
+  assert.deepEqual(seen, [['call', own.proxy.instance], ['ended', own.proxy.instance], ['call', own.proxy.instance]]);
+  await own.end();
+  // A client with turn metadata: the turn end names the session id, the calls were filed under the thread id.
+  seen.length = 0;
+  const codex = harness({filters: [watch]});
+  codex.call(1, 'a', {_meta: {'x-codex-turn-metadata': {session_id: 's', thread_id: 't', turn_id: 'u'}}}); await codex.reply(1);
+  ended(codex, 2, {session_id: 's'}); await codex.reply(2);
+  ended(codex, 3, {session_id: 'unknown'}); await codex.reply(3);
+  codex.call(4, 'b', {_meta: {'x-codex-turn-metadata': {session_id: 's', thread_id: 't', turn_id: 'v'}}}); await codex.reply(4);
+  assert.deepEqual(seen, [['call', 't'], ['ended', 't'], ['ended', 'unknown'], ['call', 't']]);
+  await codex.end();
 });
 
 test('filters see calls in order, can pass metadata in, answer early, and rewrite results', async () => {
@@ -141,9 +177,8 @@ test('run as a program: a termination signal, or the client going away, ends it 
     const proxy = spawn(process.execPath, [main, fake], {stdio: ['pipe', 'pipe', 'inherit'],
       env: {PATH: process.env.PATH, CUA_PROXY_UPSTREAM: process.execPath, CUA_PROXY_DOCS: 'off', NODE_REPL_JS_BANNER: 'B'}});
     const first = new Promise(resolve => createInterface({input: proxy.stdout}).once('line', resolve));
-    proxy.stdin.write('{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}\n');
-    assert.match(await first, /"id":1/);
-    const runtime = Number(String(spawnSyncText('pgrep', ['-P', String(proxy.pid)])).trim().split('\n')[0]);
+    proxy.stdin.write('{"jsonrpc":"2.0","id":1,"method":"test/pid","params":{}}\n');
+    const runtime = JSON.parse(await first).result.pid;
     assert.ok(runtime > 0);
     const exited = new Promise(resolve => proxy.once('exit', code => resolve(code)));
     if (how === 'SIGTERM') proxy.kill('SIGTERM'); else proxy.stdin.end();
@@ -155,7 +190,7 @@ test('run as a program: a termination signal, or the client going away, ends it 
 
 test('a runtime older than the installed app says so when it cannot reach the service, and only then', async () => {
   let replaced = false;
-  const h = harness({filters: [noop], upstreamReplaced: () => replaced});
+  const h = harness({filters: [noop], watch: () => () => replaced});
   const failure = 'PRINT:' + JSON.stringify(['{"apps":0,"errors":["Native apps: Error: Sky Computer Use native pipe startup failed"]}']);
   h.call(1, failure);
   assert.equal((await h.reply(1)).result.content.length, 1);             // the app was not updated: the error as it is
@@ -167,6 +202,62 @@ test('a runtime older than the installed app says so when it cannot reach the se
   h.call(3, 'fine');
   assert.equal((await h.reply(3)).result.content.length, 1);             // a call that works gets nothing added
   await h.end();
+});
+
+// An app update: `update()` makes the running runtime an old one; a runtime started later is current.
+function updatable(renew = {}) {
+  let version = 1, started = 0;
+  return {update: () => { version += 1; }, started: () => started, options: {
+    watch: () => { const mine = version; return () => version !== mine; },
+    renew: banner => { started += 1; return {command: process.execPath, args: [fake], env: {PATH: process.env.PATH, NODE_REPL_JS_BANNER: 'NEW;' + banner}, ...renew}; }}};
+}
+const initialize = h => { h.send({jsonrpc: '2.0', id: 0, method: 'initialize', params: {clientInfo: {name: 'c'}}}); return h.reply(0); };
+const failing = 'PRINT:' + JSON.stringify(['Sky Computer Use native pipe startup failed']);
+
+test('after an app update the next call is moved to a new runtime, which nobody has to reconnect', async () => {
+  const app = updatable(), h = harness({filters: [{name: 'f', banner: '{ F }'}], ...app.options});
+  await initialize(h);
+  app.update();
+  h.call(1, 'a');                                                       // nothing to lose yet: it simply runs
+  const first = echo(await h.reply(1));
+  assert.match(first.banner, /^NEW;try \{ F \}/);
+  const old = h.proxy.child;
+  h.call(2, 'b'); await h.reply(2);
+  assert.equal(app.started(), 1);                                       // once per update
+  app.update();
+  h.call(3, 'app.click(4)');                                            // refers to objects of the old runtime
+  assert.deepEqual((await h.reply(3)).result, {isError: true, content: [{type: 'text', text: RESTARTED_BEFORE}]});
+  h.call(4, 'c');
+  const after = echo(await h.reply(4));
+  assert.equal(after._meta['x-codex-turn-metadata'].session_id, first._meta['x-codex-turn-metadata'].session_id);
+  assert.notEqual(h.proxy.child, old);
+  await new Promise(resolve => old.exitCode !== null ? resolve() : old.once('exit', resolve));
+  h.call(5, 'd'); await h.reply(5);                                     // the end of the old one ends nothing
+  assert.deepEqual(h.lines.map(l => JSON.parse(l).id), [0, 1, 2, 3, 4, 5]);   // the handshake made here stays here
+  assert.equal(await h.end(), 0);
+});
+
+test('an update during a call: its own error stays, and the next call works', async () => {
+  const app = updatable(), h = harness({filters: [{name: 'f', beforeCall(call) { if (call.args.code === failing) app.update(); }}], ...app.options});
+  await initialize(h);
+  h.call(1, failing); h.call(2, 'next');
+  assert.deepEqual((await h.reply(1)).result.content.map(c => c.text), [JSON.parse(failing.slice(6))[0], RESTARTED_AFTER]);
+  assert.equal(echo(await h.reply(2)).args.code, 'next');
+  assert.equal(app.started(), 1);
+  await h.end();
+});
+
+test('a new runtime that cannot start is reported, the code is not run, and the next call tries again', async () => {
+  const app = updatable({args: ['-e', 'process.exit(9)']}), h = harness({filters: [noop], ...app.options});
+  await initialize(h);
+  app.update();
+  for (const id of [1, 2]) {
+    h.call(id, 'a');
+    const {isError, content} = (await h.reply(id)).result;
+    assert.ok(isError && content[0].text.startsWith(STALE_HINT) && /ended \(9\)/.test(content[0].text));
+  }
+  assert.equal(app.started(), 2);
+  assert.equal(await h.end(), 0);
 });
 
 test('a file counts as replaced when another one takes its place', () => {

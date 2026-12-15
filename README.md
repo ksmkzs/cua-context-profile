@@ -83,13 +83,19 @@ each login. Quit and reopen the desktop app afterwards.
 A filter is a module in `filters.d/` whose default export returns an object with any of:
 `banner` (JavaScript appended to the runtime banner), `beforeCall(call)` (may set `call.meta`, readable in
 the runtime as `nodeRepl.requestMeta['cua-proxy']`, or return `{result}` to answer without the runtime),
-`afterCall(call, result)`, `tools(list)` and `close()`. A filter that fails to load is skipped.
+`afterCall(call, result)`, `tools(list)`, `turnEnded({sessions})` (the client reported the end of a turn) and `close()`. A filter that fails to load is skipped.
 [safari-window-mcp](https://github.com/ksmkzs/safari-window-mcp) uses this to give each session its own
 Safari window.
+
+## Text that is not ASCII
+
+On macOS `app.typeText(...)` drops characters that are not ASCII, without an error (seen with 26.1212 in Safari and Dictionary). The proxy pastes such text instead. The runtime restores the clipboard, which holds the text for about two seconds meanwhile. Line breaks and tabs at either end are still sent as key presses. `CUA_PROXY_TYPE_TEXT=off` switches this off.
 
 ## When the desktop app is updated
 
 The proxy runs on the environment the app passes, so nothing has to be reinstalled. A runtime started before the update, however, can no longer reach the new version's Computer Use service, and app calls fail with "Sky Computer Use native pipe startup failed". Only when the runtime's file was replaced after it started, the proxy adds a note to that error: the app was updated; reconnect the MCP server or start a new session. Whether the new version's documentation is still recognised can be checked with `sh check.sh` in [claude-cua-mcp](https://github.com/ksmkzs/claude-cua-mcp) (checked with 26.1111).
+
+A proxy started by the launcher (claude-cua-mcp) moves to a runtime of the new version by itself before the next call, so nothing has to be reconnected. If earlier calls were made, their variables and app objects are gone; the code that arrives is then not run, and the reply says to start again from `cua.getApp(...)`. The new runtime is started through the new app's Node, because the service checks the signature of the runtime's parent and refuses one whose file was removed by the update.
 
 ## Tests
 

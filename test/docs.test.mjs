@@ -155,10 +155,13 @@ test('with a surface switched off, the tool description loses the parts that are
     'For a tab mention:', 'Pass the URL to get the referenced tab.', '', '```javascript', 'let tab = await cua.getTab({ mention });', '```', '',
     'Browser IDs and options:', '', '- `"iab"` (in-app browser): use `visible: true`.', '- `"chrome"`: pass a `sessionName` to `createBrowserTab`.', '',
     'If the user specifies an app to use, get the app by name:', '', '```javascript', 'let app = await cua.getApp("Example App");', '```', '',
-    'To add other content use `nodeRepl.write(value)`.'].join('\n');
+    'To add other content use `nodeRepl.write(value)`.', '',
+    'Each `cua_repl.js` call opens or continues a browser activity.', '',
+    'With no open activity, emit no completion. Later CUA use requires a fresh completion at the next table boundary.', '',
+    'If you need a one-time sign-in code, follow the table and ask in chat. One-time code entry alone does not require takeover.'].join('\n');
   const trimmed = without(description, ['browser']);
   for (const kept of ['Control native apps or browsers.', 'await cua.getState();', 'let app = await cua.getApp("Example App");', 'nodeRepl.write']) assert.ok(trimmed.includes(kept), kept);
-  for (const gone of ['getTab', 'iab', 'createBrowserTab', 'Browser IDs', 'tab mention']) assert.ok(!trimmed.includes(gone), gone);
+  for (const gone of ['getTab', 'iab', 'createBrowserTab', 'Browser IDs', 'tab mention', 'open activity', 'emit no completion', 'takeover']) assert.ok(!trimmed.includes(gone), gone);
   assert.equal(without(trimmed, ['browser']), trimmed);
   const js = {name: 'js', description}, other = {name: 'js_reset', description: 'This does not close browser tabs.'};
   assert.deepEqual(create({env: {CUA_REPL_ENABLED_SURFACES: 'browser,computer'}}).tools([js, other]), [js, other]);

@@ -37,7 +37,7 @@ function identifierClass(name) {
   return pick(w.some(x => /^(browsers?|tabs?)$/.test(x)), w.some(x => /^(apps?|windows?|computer)$/.test(x)));
 }
 const NATIVE = /\b(native|macOS|Linux|Windows|apps?|getApp|listApps|listWindows)\b/i;
-const BROWSER = /\b(browsers?|tabs?|Playwright|DOM-only|iab|dot|chrome:\/\/|getTab|getBrowser|createBrowserTab|listTabs|listBrowsers)\b|MCP Apps?\b/i;
+const BROWSER = /\b(browsers?|tabs?|Playwright|DOM-only|iab|dot|chrome:\/\/|getTab|getBrowser|createBrowserTab|listTabs|listBrowsers|open activity|takeover)\b|MCP Apps?\b|::browser-complete\b|\bemit (?:no )?completion\b/i;
 // Quoted examples such as the key name "Tab" say nothing about the surface a sentence is about.
 const proseClass = text => {
   const plain = text.replace(/"[^"\n]*"/g, '""');
